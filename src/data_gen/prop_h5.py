@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Simulate well propagation on a porosity grid produced by gen_h5.py.
 
-Wells are found by scanning z=0 for real == RealValues.real.
+Wells are read from the dataset's "wells" metadata. All metadata is
+copied to the output file.
 Each iteration r (1..N) adds a square ring at Chebyshev distance r around
 every well. Only empty points are filled; non-empty points are never
 overwritten. Every z of a ring column is updated.
@@ -23,14 +24,14 @@ from gen_h5 import write_cube
 
 
 def read_cube(h5_path, dset_name=common.POROSITY_DSET_NAME):
-    """Load the whole dataset into memory. Returns (cube, chunk_shape)."""
+    """Load the whole dataset into memory. Returns (cube, chunk_shape, attrs)."""
     print(f"[prop_h5] Reading {h5_path}")
     with h5py.File(h5_path, "r") as f:
         dset = f[dset_name]
         if dset.dtype != common.POINT_DTYPE:
             raise ValueError(f"dtype mismatch: file has {dset.dtype}, "
                              f"expected {common.POINT_DTYPE}")
-        return dset[...], dset.chunks
+        return dset[...], dset.chunks, dict(dset.attrs)
 
 
 def ring_coords(cx, cy, r, x_len, y_len):
@@ -49,14 +50,14 @@ def ring_coords(cx, cy, r, x_len, y_len):
     return xs[keep], ys[keep]
 
 
-def propagate(cube, iterations, rng):
+def propagate(cube, wells, iterations, rng):
     """Grow rings 1..iterations around every well, in place.
 
+    `wells` is [(well_id, x, y), ...] in processing order.
     Returns the number of points filled per ring.
     """
     x_len, y_len, z_len = cube.shape
-    wells = common.find_wells(cube[:, :, 0])
-    print(f"[prop_h5] Found {len(wells)} wells on z=0")
+    print(f"[prop_h5] {len(wells)} wells from metadata")
 
     filled = {}
     for r in tqdm(range(1, iterations + 1), desc="[prop_h5] rings", unit="ring"):
@@ -98,15 +99,16 @@ def main():
         p.error("--iterations must be >= 0")
 
     rng = np.random.default_rng(args.seed)
-    cube, chunk_shape = read_cube(args.input, args.dataset)
-    filled = propagate(cube, args.iterations, rng)
+    cube, chunk_shape, attrs = read_cube(args.input, args.dataset)
+    wells = common.read_wells(attrs)
+    filled = propagate(cube, wells, args.iterations, rng)
     for r, n in filled.items():
         print(f"  ring {r}: {n:,} points")
     output = args.output
     if output is None:
         src = pathlib.Path(args.input)
         output = src.with_name(f"{src.stem}-it{args.iterations}{src.suffix}")
-    write_cube(output, cube, args.dataset, chunk_shape)
+    write_cube(output, cube, args.dataset, chunk_shape, attrs)
 
 
 if __name__ == "__main__":

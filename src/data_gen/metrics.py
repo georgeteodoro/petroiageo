@@ -19,7 +19,7 @@ import h5py
 import numpy as np
 
 from common import (POINT_DTYPE, POROSITY_DSET_NAME, REAL_NAMES, RealValues,
-                    find_wells)
+                    WELLS_ATTR, read_wells)
 
 
 def _add_counts(counter, values):
@@ -32,8 +32,8 @@ def compute_metrics(path, dataset=POROSITY_DSET_NAME, slab=None):
     """Return (real_counts, well_counts, ring_counts, well_coords, info).
 
     The first three are Counters; well_coords maps well_id -> (x, y),
-    taken from the well columns found on z=0; info holds the dataset
-    "dtype", "shape" and "chunks" (None if not chunked).
+    read from the "wells" metadata; info holds the dataset "dtype",
+    "shape", "chunks" (None if not chunked) and "attrs" (metadata).
 
     Reads the dataset one x-slab at a time, and only the needed fields,
     so memory stays bounded for large grids.
@@ -47,10 +47,10 @@ def compute_metrics(path, dataset=POROSITY_DSET_NAME, slab=None):
             raise ValueError(f"dtype mismatch: file has {dset.dtype}, "
                              f"expected {POINT_DTYPE}")
         x_len, y_len, z_len = dset.shape
-        info = {"dtype": dset.dtype, "shape": dset.shape, "chunks": dset.chunks}
+        info = {"dtype": dset.dtype, "shape": dset.shape, "chunks": dset.chunks,
+                "attrs": dict(dset.attrs)}
 
-        top = dset.fields(["real", "well_id"])[:, :, 0]
-        well_coords = {wid: (x, y) for wid, x, y in find_wells(top)}
+        well_coords = {wid: (x, y) for wid, x, y in read_wells(dset.attrs)}
 
         if slab is None:
             # ~64 MB per read, rounded to whole chunks along x
@@ -102,6 +102,12 @@ def print_porosity_metrics(path, dataset):
         print(f"  {name:<{w}}  {dtype[name]}")
     print(f"\nShape: {info['shape']}")
     print(f"Chunk shape: {info['chunks'] or 'not chunked (contiguous)'}")
+
+    print("\nMetadata")
+    for k, v in info["attrs"].items():
+        if k == WELLS_ATTR:
+            v = f"{len(well_coords)} wells (coordinates in well_id table)"
+        print(f"  {k}: {v}")
 
     # all enum values listed, including zero counts
     keys = sorted(set(range(len(REAL_NAMES))) | set(real_counts))

@@ -15,16 +15,24 @@ REAL_NAMES = ("real", "propagated", "canal", "canal_expanded", "expanded",
               "empty", "none")
 RealValues = enum(*REAL_NAMES)
 
-def find_wells(top):
-    """Return [(well_id, x, y), ...] sorted by well_id.
+# Dataset attribute names (metadata)
+WELLS_ATTR = "wells"    # int32 array (n_wells, 3): rows of [well_id, x, y]
 
-    `top` is the z=0 plane (x_len, y_len), with at least the fields
-    "real" and "well_id". Wells are points with real == RealValues.real.
-    """
-    xs, ys = np.nonzero(top["real"] == RealValues.real)
-    ids = top["well_id"][xs, ys]
-    order = np.argsort(ids, kind="stable")
-    return [(int(ids[i]), int(xs[i]), int(ys[i])) for i in order]
+DEFAULT_WINDOW = 3  # feature padding on each side of every axis
+
+
+def wells_to_attr(wells):
+    """[(well_id, x, y), ...] -> int32 array (n, 3) for an HDF5 attribute."""
+    return np.asarray(wells, dtype=np.int32).reshape(-1, 3)
+
+
+def read_wells(attrs):
+    """Return [(well_id, x, y), ...] sorted by well_id from dataset attrs."""
+    if WELLS_ATTR not in attrs:
+        raise ValueError(f"'{WELLS_ATTR}' metadata not found; "
+                         "regenerate the file with gen_h5.py")
+    arr = np.asarray(attrs[WELLS_ATTR]).reshape(-1, 3)
+    return sorted((int(w), int(x), int(y)) for w, x, y in arr)
 
 
 POINT_DTYPE = np.dtype([

@@ -45,7 +45,7 @@ def build_empty_cube(hypercube_shape):
 def add_random_wells(cube, num_wells, rng):
     """Fill `num_wells` full-depth columns at distinct random (x, y).
 
-    Returns the list of (x, y) well coordinates, indexed by well_id.
+    Returns [(well_id, x, y), ...].
     """
     x_len, y_len, z_len = cube.shape
     if num_wells < 0 or num_wells > x_len * y_len:
@@ -62,16 +62,17 @@ def add_random_wells(cube, num_wells, rng):
         col["real"] = common.RealValues.real
         col["ring"] = 0
         col["well_id"] = well_id
-        wells.append((x, y))
+        wells.append((well_id, x, y))
     return wells
 
 
 def write_cube(h5_path, cube, dset_name=common.POROSITY_DSET_NAME,
-               chunk_shape=None):
+               chunk_shape=None, attrs=None):
     """Write the whole cube to a new HDF5 file in one go.
 
     chunk_shape defaults to (100, 100, z_len); each dimension is clipped
     to the cube shape, since HDF5 chunks can't exceed a fixed-size dataset.
+    attrs (dict) is stored as metadata on the dataset.
     """
     x_len, y_len, z_len = cube.shape
     if chunk_shape is None:
@@ -83,7 +84,9 @@ def write_cube(h5_path, cube, dset_name=common.POROSITY_DSET_NAME,
     h5_path.parent.mkdir(exist_ok=True, parents=True)
     print(f"[gen_h5] Writing {h5_path}")
     with h5py.File(h5_path, "w") as f:
-        f.create_dataset(dset_name, data=cube, chunks=chunk_shape)
+        dset = f.create_dataset(dset_name, data=cube, chunks=chunk_shape)
+        for k, v in (attrs or {}).items():
+            dset.attrs[k] = v
 
 
 def generate(h5_path, hypercube_shape, num_wells=10,
@@ -97,10 +100,11 @@ def generate(h5_path, hypercube_shape, num_wells=10,
 
     wells = add_random_wells(cube, num_wells, rng)
     print(f"[gen_h5] {len(wells)} wells (well_id: x, y):")
-    for well_id, (x, y) in enumerate(wells):
+    for well_id, x, y in wells:
         print(f"  {well_id}: ({x}, {y})")
 
-    write_cube(h5_path, cube, dset_name, chunk_shape)
+    attrs = {common.WELLS_ATTR: common.wells_to_attr(wells)}
+    write_cube(h5_path, cube, dset_name, chunk_shape, attrs)
 
 
 def parse_dim(s):
@@ -129,7 +133,8 @@ def main():
     p.add_argument("--seed", type=int, default=99,
                    help="random seed for reproducible output (default: 99)")
     args = p.parse_args()
-    generate(args.output, args.dim, args.wells, args.dataset, args.seed, args.chunk)
+    generate(args.output, args.dim, args.wells, args.dataset, args.seed,
+             args.chunk)
 
 
 if __name__ == "__main__":
