@@ -23,14 +23,14 @@ from gen_h5 import write_cube
 
 
 def read_cube(h5_path, dset_name=common.POROSITY_DSET_NAME):
-    """Load the whole dataset into memory."""
+    """Load the whole dataset into memory. Returns (cube, chunk_shape)."""
     print(f"[prop_h5] Reading {h5_path}")
     with h5py.File(h5_path, "r") as f:
         dset = f[dset_name]
         if dset.dtype != common.POINT_DTYPE:
             raise ValueError(f"dtype mismatch: file has {dset.dtype}, "
                              f"expected {common.POINT_DTYPE}")
-        return dset[...]
+        return dset[...], dset.chunks
 
 
 def ring_coords(cx, cy, r, x_len, y_len):
@@ -98,7 +98,7 @@ def main():
         p.error("--iterations must be >= 0")
 
     rng = np.random.default_rng(args.seed)
-    cube = read_cube(args.input, args.dataset)
+    cube, chunk_shape = read_cube(args.input, args.dataset)
     filled = propagate(cube, args.iterations, rng)
     for r, n in filled.items():
         print(f"  ring {r}: {n:,} points")
@@ -106,7 +106,7 @@ def main():
     if output is None:
         src = pathlib.Path(args.input)
         output = src.with_name(f"{src.stem}-it{args.iterations}{src.suffix}")
-    write_cube(output, cube, args.dataset)
+    write_cube(output, cube, args.dataset, chunk_shape)
 
 
 if __name__ == "__main__":

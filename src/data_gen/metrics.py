@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""Print metrics for an HDF5 grid produced by gen_h5.py.
+"""Print metrics for a porosity HDF5 grid or a feature .npy cube.
 
-Metrics:
+.h5 (porosity, from gen_h5.py / prop_h5.py):
+  * field names and dtypes
+  * shape and chunk shape
   * count of points per real value
   * count of points per well_id with non-empty real value
   * count of points per ring value with non-empty real value
+
+.npy (feature, from gen_feature.py):
+  * shape and dtype
 """
 import argparse
+import pathlib
 from collections import Counter
 
 import h5py
@@ -23,10 +29,11 @@ def _add_counts(counter, values):
 
 
 def compute_metrics(path, dataset=POROSITY_DSET_NAME, slab=None):
-    """Return (real_counts, well_counts, ring_counts, well_coords).
+    """Return (real_counts, well_counts, ring_counts, well_coords, info).
 
     The first three are Counters; well_coords maps well_id -> (x, y),
-    taken from the well columns found on z=0.
+    taken from the well columns found on z=0; info holds the dataset
+    "dtype", "shape" and "chunks" (None if not chunked).
 
     Reads the dataset one x-slab at a time, and only the needed fields,
     so memory stays bounded for large grids.
@@ -40,6 +47,7 @@ def compute_metrics(path, dataset=POROSITY_DSET_NAME, slab=None):
             raise ValueError(f"dtype mismatch: file has {dset.dtype}, "
                              f"expected {POINT_DTYPE}")
         x_len, y_len, z_len = dset.shape
+        info = {"dtype": dset.dtype, "shape": dset.shape, "chunks": dset.chunks}
 
         top = dset.fields(["real", "well_id"])[:, :, 0]
         well_coords = {wid: (x, y) for wid, x, y in find_wells(top)}
@@ -62,7 +70,7 @@ def compute_metrics(path, dataset=POROSITY_DSET_NAME, slab=None):
             _add_counts(well_counts, block["well_id"].ravel()[mask])
             _add_counts(ring_counts, block["ring"].ravel()[mask])
 
-    return real_counts, well_counts, ring_counts, well_coords
+    return real_counts, well_counts, ring_counts, well_coords, info
 
 
 def well_label(wid, well_coords):
@@ -83,15 +91,17 @@ def print_table(title, header, rows):
     print(f"  {'total':<{w}}  {sum(c for _, c in rows):>12,}")
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("input", nargs="?", default="porosity.h5")
-    p.add_argument("--dataset", default=POROSITY_DSET_NAME)
-    args = p.parse_args()
+def print_porosity_metrics(path, dataset):
+    real_counts, well_counts, ring_counts, well_coords, info = compute_metrics(
+        path, dataset)
 
-    real_counts, well_counts, ring_counts, well_coords = compute_metrics(
-        args.input, args.dataset)
+    dtype = info["dtype"]
+    print("Fields")
+    w = max(len(n) for n in dtype.names)
+    for name in dtype.names:
+        print(f"  {name:<{w}}  {dtype[name]}")
+    print(f"\nShape: {info['shape']}")
+    print(f"Chunk shape: {info['chunks'] or 'not chunked (contiguous)'}")
 
     # all enum values listed, including zero counts
     keys = sorted(set(range(len(REAL_NAMES))) | set(real_counts))
@@ -102,6 +112,31 @@ def main():
                  for k, c in sorted(well_counts.items())])
     print_table("Points per ring (real != empty)", "ring",
                 sorted(ring_counts.items()))
+
+
+def print_feature_metrics(path):
+    # mmap: reads only the header, not the data
+    arr = np.load(path, mmap_mode="r")
+    print(f"Shape: {arr.shape}")
+    print(f"Dtype: {arr.dtype}")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("input", nargs="?", default="porosity.h5",
+                   help="porosity .h5 or feature .npy file")
+    p.add_argument("--dataset", default=POROSITY_DSET_NAME,
+                   help="HDF5 dataset name (ignored for .npy)")
+    args = p.parse_args()
+
+    suffix = pathlib.Path(args.input).suffix.lower()
+    if suffix in (".h5", ".hdf5"):
+        print_porosity_metrics(args.input, args.dataset)
+    elif suffix == ".npy":
+        print_feature_metrics(args.input)
+    else:
+        p.error(f"unsupported file type '{suffix}', expected .h5 or .npy")
 
 
 if __name__ == "__main__":

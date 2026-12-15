@@ -19,6 +19,7 @@ import numpy as np
 from tqdm import tqdm
 
 import common
+from common import PHI_MAX
 
 
 def build_empty_cube(hypercube_shape):
@@ -57,7 +58,7 @@ def add_random_wells(cube, num_wells, rng):
     wells = []
     for well_id, (x, y) in enumerate(zip(xs.tolist(), ys.tolist())):
         col = cube[x, y, :]  # view into the cube
-        col["phi"] = rng.uniform(0, common.PHI_MAX, size=z_len).astype(np.float32)
+        col["phi"] = rng.uniform(0, PHI_MAX, size=z_len).astype(np.float32)
         col["real"] = common.RealValues.real
         col["ring"] = 0
         col["well_id"] = well_id
@@ -65,10 +66,17 @@ def add_random_wells(cube, num_wells, rng):
     return wells
 
 
-def write_cube(h5_path, cube, dset_name=common.POROSITY_DSET_NAME):
-    """Write the whole cube to a new HDF5 file in one go."""
+def write_cube(h5_path, cube, dset_name=common.POROSITY_DSET_NAME,
+               chunk_shape=None):
+    """Write the whole cube to a new HDF5 file in one go.
+
+    chunk_shape defaults to (100, 100, z_len); each dimension is clipped
+    to the cube shape, since HDF5 chunks can't exceed a fixed-size dataset.
+    """
     x_len, y_len, z_len = cube.shape
-    chunk_shape = (min(100, x_len), min(100, y_len), z_len)
+    if chunk_shape is None:
+        chunk_shape = (100, 100, z_len)
+    chunk_shape = tuple(min(c, s) for c, s in zip(chunk_shape, cube.shape))
     print(f"[gen_h5] Chunk shape: {chunk_shape}")
 
     h5_path = pathlib.Path(h5_path)
@@ -79,7 +87,7 @@ def write_cube(h5_path, cube, dset_name=common.POROSITY_DSET_NAME):
 
 
 def generate(h5_path, hypercube_shape, num_wells=10,
-             dset_name=common.POROSITY_DSET_NAME, seed=99):
+             dset_name=common.POROSITY_DSET_NAME, seed=99, chunk_shape=None):
     if len(hypercube_shape) != 3 or min(hypercube_shape) <= 0:
         raise ValueError(f"invalid shape {hypercube_shape}")
     print(f"[gen_h5] Hypercube shape: {hypercube_shape}")
@@ -92,7 +100,7 @@ def generate(h5_path, hypercube_shape, num_wells=10,
     for well_id, (x, y) in enumerate(wells):
         print(f"  {well_id}: ({x}, {y})")
 
-    write_cube(h5_path, cube, dset_name)
+    write_cube(h5_path, cube, dset_name, chunk_shape)
 
 
 def parse_dim(s):
@@ -100,9 +108,9 @@ def parse_dim(s):
     try:
         dims = tuple(int(v) for v in s.split(","))
     except ValueError:
-        raise argparse.ArgumentTypeError(f"invalid --dim '{s}', expected X,Y,Z")
+        raise argparse.ArgumentTypeError(f"invalid value '{s}', expected X,Y,Z")
     if len(dims) != 3 or min(dims) <= 0:
-        raise argparse.ArgumentTypeError(f"invalid --dim '{s}', expected 3 positive ints")
+        raise argparse.ArgumentTypeError(f"invalid value '{s}', expected 3 positive ints")
     return dims
 
 
@@ -111,6 +119,9 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--dim", type=parse_dim, required=True,
                    help="x,y,z sizes (z = depth), e.g. 100,200,300")
+    p.add_argument("--chunk", type=parse_dim, default=None,
+                   help="HDF5 chunk shape x,y,z, e.g. 100,100,300 "
+                        "(default: 100,100,z_len; clipped to --dim)")
     p.add_argument("--wells", type=int, default=10,
                    help="number of random wells to generate (default: 10)")
     p.add_argument("--output", "-o", default="porosity.h5")
@@ -118,7 +129,7 @@ def main():
     p.add_argument("--seed", type=int, default=99,
                    help="random seed for reproducible output (default: 99)")
     args = p.parse_args()
-    generate(args.output, args.dim, args.wells, args.dataset, args.seed)
+    generate(args.output, args.dim, args.wells, args.dataset, args.seed, args.chunk)
 
 
 if __name__ == "__main__":

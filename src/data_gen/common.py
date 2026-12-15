@@ -3,6 +3,7 @@ import numpy as np
 
 POROSITY_DSET_NAME = "p"
 PHI_MAX = 15.0  # upper bound for random porosity values
+MAX_SEISMIC_VAL = 15.0  # upper bound for random seismic feature values
 
 
 def enum(*sequential, **named):
