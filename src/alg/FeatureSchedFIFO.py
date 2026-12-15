@@ -1,4 +1,5 @@
 from FeatureSchedBase import FeatureSchedBase
+import random
 
 
 class FeatureSchedFIFO(FeatureSchedBase):
@@ -8,6 +9,12 @@ class FeatureSchedFIFO(FeatureSchedBase):
     '''
     def __init__(self, config):
         super(FeatureSchedFIFO, self).__init__(config)
+
+        # self._shuffle = False
+        try:
+            self._shuffle = self._config.get_param('shuffle')
+        except (KeyError, AttributeError):
+            self._shuffle = None
 
         self._max_feats_for_trial = self._config.get_param(
             'max_feats_for_trial')
@@ -114,5 +121,8 @@ class FeatureSchedFIFO(FeatureSchedBase):
                     for j in range(-window_size, window_size + 1):
                         for k in range(-window_size, window_size + 1):
                             all_features.append((f, (i, j, k)))
+
+        if self._shuffle:
+            random.shuffle(all_features)
 
         return all_features
